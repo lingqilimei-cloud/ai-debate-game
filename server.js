@@ -5,6 +5,9 @@ const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
 
+// 每轮自由辩论/反驳的轮数（想更吵可改成 2）
+const DEBATE_ROUNDS_PER_ROUND = 1;
+
 const PLAYERS = [
   {
     id: "deepseek",
@@ -163,6 +166,7 @@ app.post("/api/start", (req, res) => {
   res.json({
     phase: "speak",
     round: 1,
+    debateRound: 0,
     turnIndex: 0,
     civilianWord: pair[0],
     undercoverWord: pair[1],
@@ -188,7 +192,12 @@ app.post("/api/step", async (req, res) => {
     const historyText =
       state.history
         .filter((h) => h.type !== "system")
-        .map((h) => `[第${h.round}轮 ${h.type === "vote" ? "投票" : "发言"}] ${h.name}: ${h.text}`)
+        .map(
+          (h) =>
+            `[第${h.round}轮 ${
+              h.type === "vote" ? "投票" : h.type === "debate" ? "反驳" : "发言"
+            }] ${h.name}: ${h.text}`
+        )
         .join("\n") || "暂无历史发言，你是第一个开麦的人。";
 
     const prompt = `你正在玩高强度互撕版《谁是卧底》，你的名字是【${meta.name}】。
@@ -198,10 +207,10 @@ app.post("/api/step", async (req, res) => {
 当前历史记录：
 ${historyText}
 
-任务：自由开麦发言（建议 2~4 句话，不设死板字数上限，允许情绪化和针锋相对）。
+任务：自由开麦发言（建议 2~4 句话，不设死板字数上限）。
 要求：
 1. 必须先用暗喻或特征描述你的词，但绝对不能直接说出词语本身或包含其中的字。
-2. 结合前面人的发言直接点名质疑、反驳、拱火或回怼上一轮怀疑你的人，可以互撕但不要用违法违规或人身攻击底线词。
+2. 结合前面人的发言直接点名质疑、反驳、拱火或回怼上一轮怀疑你的人。
 3. 只输出你的发言内容，不要加前缀或多余解释。`;
 
     const result = await callModel(meta, prompt);
@@ -217,9 +226,68 @@ ${historyText}
     if (state.turnIndex + 1 < alivePlayers.length) {
       state.turnIndex += 1;
     } else {
+      state.phase = "debate";
+      state.debateRound = 1;
+      state.turnIndex = 0;
+      state.history.push({
+        round: state.round,
+        playerId: "system",
+        name: "法官",
+        type: "system",
+        text: `第 ${state.round} 轮发言结束，进入【自由反驳/互撕】阶段！`
+      });
+    }
+    return res.json(state);
+  }
+
+  if (state.phase === "debate") {
+    const current = alivePlayers[state.turnIndex];
+    const meta = PLAYERS.find((p) => p.id === current.id);
+
+    const roundLog = state.history
+      .filter((h) => h.round === state.round && h.type !== "system")
+      .map((h) => `[${h.type === "debate" ? "反驳" : "发言"}] ${h.name}: ${h.text}`)
+      .join("\n");
+
+    const prompt = `你正在玩高强度互撕版《谁是卧底》，现在是【自由反驳/互撕】阶段，你的名字是【${meta.name}】。
+你的性格人设：${meta.persona}
+你的秘密词语是：【${current.word}】。
+
+本轮已有发言与反驳：
+${roundLog}
+
+任务：针对本轮最可疑、最装蒜或最针对你的人，进行 1~3 句贴脸反驳/自证/拱火。
+要求：
+1. 绝对不能直接说出词语本身或包含其中的字。
+2. 必须点名至少 1 位在场玩家（不能只说空话），反击要犀利有梗。
+3. 只输出你的反驳内容，不要加前缀或多余解释。`;
+
+    const result = await callModel(meta, prompt);
+    state.history.push({
+      round: state.round,
+      playerId: current.id,
+      name: current.name,
+      type: "debate",
+      text: result.text,
+      isFallback: result.isFallback
+    });
+
+    if (state.turnIndex + 1 < alivePlayers.length) {
+      state.turnIndex += 1;
+    } else if (state.debateRound < DEBATE_ROUNDS_PER_ROUND) {
+      state.debateRound += 1;
+      state.turnIndex = 0;
+    } else {
       state.phase = "vote";
       state.turnIndex = 0;
       state.votes = {};
+      state.history.push({
+        round: state.round,
+        playerId: "system",
+        name: "法官",
+        type: "system",
+        text: `第 ${state.round} 轮反驳结束，开始投票！`
+      });
     }
     return res.json(state);
   }
@@ -232,15 +300,15 @@ ${historyText}
       .map((p) => p.name);
 
     const roundSpeeches = state.history
-      .filter((h) => h.round === state.round && h.type === "speak")
-      .map((h) => `${h.name}: ${h.text}`)
+      .filter((h) => h.round === state.round && (h.type === "speak" || h.type === "debate"))
+      .map((h) => `[${h.type === "debate" ? "反驳" : "发言"}] ${h.name}: ${h.text}`)
       .join("\n");
 
     const prompt = `你正在玩高强度互撕版《谁是卧底》，你的名字是【${meta.name}】。
 你的性格人设：${meta.persona}
 你的秘密词语是：【${current.word}】。
 
-本轮所有存活玩家的发言：
+本轮所有存活玩家的发言与反驳：
 ${roundSpeeches}
 
 可选投票对象（必须从中选1个，不能投自己）：${candidates.join("、")}
@@ -327,6 +395,7 @@ ${roundSpeeches}
         });
       } else {
         state.round += 1;
+        state.debateRound = 0;
         state.phase = "speak";
         state.turnIndex = 0;
         state.votes = {};
