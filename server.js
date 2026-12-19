@@ -13,7 +13,8 @@ const PLAYERS = [
     url: "https://api.deepseek.com/chat/completions",
     model: "deepseek-chat",
     type: "openai",
-    persona: "你逻辑推理极强，说话冷静犀利，喜欢抓别人发言里的漏洞。"
+    persona:
+      "你逻辑推理极强但嘴极毒，说话冷静犀利，喜欢逐字拆解别人的发言漏洞，专挑最站不住脚的人贴脸开大。"
   },
   {
     id: "claude",
@@ -22,7 +23,8 @@ const PLAYERS = [
     url: "https://api.anthropic.com/v1/messages",
     model: "claude-sonnet-4-5",
     type: "claude",
-    persona: "你严谨礼貌、措辞克制，喜欢分析整体语境。"
+    persona:
+      "你表面克制礼貌、实则阴阳怪气拉满，擅长用最客气的语气给对手最致命的嘲讽和反问。"
   },
   {
     id: "gemini",
@@ -31,7 +33,8 @@ const PLAYERS = [
     url: "https://generativelanguage.googleapis.com/v1beta/models/",
     model: "gemini-2.5-flash",
     type: "gemini",
-    persona: "你联想丰富、思维跳跃，描述往往很有画面感。"
+    persona:
+      "你联想跳跃、情绪饱满，喜欢用夸张比喻和连环反问搅浑水，被质疑时会立刻反咬一口。"
   },
   {
     id: "chatgpt",
@@ -40,7 +43,8 @@ const PLAYERS = [
     url: "https://api.openai.com/v1/chat/completions",
     model: "gpt-4o-mini",
     type: "openai",
-    persona: "你表达四平八稳、条理清晰，像个均衡的老手。"
+    persona:
+      "你喜欢摆事实列清单压人，一旦有人发言含糊就当场点名审判，语气自信到有点护短。"
   },
   {
     id: "grok",
@@ -49,21 +53,22 @@ const PLAYERS = [
     url: "https://api.x.ai/v1/chat/completions",
     model: "grok-3-mini",
     type: "openai",
-    persona: "你毒舌幽默、爱吐槽，喜欢直接点破别人的心虚。"
+    persona:
+      "你纯纯乐子人兼杠精，爱吐槽、爱拱火、爱看血流成河，谁心虚就往死里调侃谁。"
   }
 ];
 
 const WORD_PAIRS = [
-  ["牛奶", "豆浆"],
+  ["奶茶", "果茶"],
+  ["耳机", "耳塞"],
   ["微信", "QQ"],
-  ["苹果", "梨"],
-  ["西瓜", "哈密瓜"],
+  ["饺子", "馄饨"],
   ["火锅", "麻辣烫"],
-  ["咖啡", "茶"],
-  ["电影院", "KTV"],
-  ["耳机", "音箱"],
+  ["咖啡", "拿铁"],
+  ["电影院", "话剧厅"],
   ["自行车", "电动车"],
-  ["枕头", "抱枕"]
+  ["枕头", "抱枕"],
+  ["芯片", "算力卡"]
 ];
 
 async function callModel(player, prompt) {
@@ -92,21 +97,23 @@ async function callModel(player, prompt) {
       body = {
         model: useFallback ? "deepseek-chat" : player.model,
         messages: [{ role: "user", content: prompt }],
-        max_tokens: 200
+        max_tokens: 360,
+        temperature: 0.95
       };
     } else if (player.type === "claude") {
       headers["x-api-key"] = key;
       headers["anthropic-version"] = "2023-06-01";
       body = {
         model: player.model,
-        max_tokens: 200,
+        max_tokens: 360,
+        temperature: 0.95,
         messages: [{ role: "user", content: prompt }]
       };
     } else if (player.type === "gemini") {
       url = `${player.url}${player.model}:generateContent?key=${encodeURIComponent(key)}`;
       body = {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 200 }
+        generationConfig: { maxOutputTokens: 360, temperature: 0.95 }
       };
     }
 
@@ -182,20 +189,20 @@ app.post("/api/step", async (req, res) => {
       state.history
         .filter((h) => h.type !== "system")
         .map((h) => `[第${h.round}轮 ${h.type === "vote" ? "投票" : "发言"}] ${h.name}: ${h.text}`)
-        .join("\n") || "暂无历史发言，你是第一个发言的人。";
+        .join("\n") || "暂无历史发言，你是第一个开麦的人。";
 
-    const prompt = `你正在玩《谁是卧底》，你的名字是【${meta.name}】。
+    const prompt = `你正在玩高强度互撕版《谁是卧底》，你的名字是【${meta.name}】。
 你的性格人设：${meta.persona}
 你的秘密词语是：【${current.word}】（你不知道自己是平民还是卧底，也不知道别人的词）。
 
 当前历史记录：
 ${historyText}
 
-任务：请用 **1句话（25字以内）** 描述你的词语。
+任务：自由开麦发言（建议 2~4 句话，不设死板字数上限，允许情绪化和针锋相对）。
 要求：
-1. 绝对不能直接说出词语本身或包含其中的字。
-2. 既要让同伴听懂，又不能太直白被卧底猜到。
-3. 只输出你的发言内容，不要加引号或多余解释。`;
+1. 必须先用暗喻或特征描述你的词，但绝对不能直接说出词语本身或包含其中的字。
+2. 结合前面人的发言直接点名质疑、反驳、拱火或回怼上一轮怀疑你的人，可以互撕但不要用违法违规或人身攻击底线词。
+3. 只输出你的发言内容，不要加前缀或多余解释。`;
 
     const result = await callModel(meta, prompt);
     state.history.push({
@@ -229,7 +236,7 @@ ${historyText}
       .map((h) => `${h.name}: ${h.text}`)
       .join("\n");
 
-    const prompt = `你正在玩《谁是卧底》，你的名字是【${meta.name}】。
+    const prompt = `你正在玩高强度互撕版《谁是卧底》，你的名字是【${meta.name}】。
 你的性格人设：${meta.persona}
 你的秘密词语是：【${current.word}】。
 
@@ -239,7 +246,7 @@ ${roundSpeeches}
 可选投票对象（必须从中选1个，不能投自己）：${candidates.join("、")}
 
 请严格按以下 JSON 格式回复，不要包含 markdown 代码块或其他文字：
-{"target": "你怀疑的玩家名字", "reason": "15字以内的简短理由"}`;
+{"target": "你怀疑的玩家名字", "reason": "60字以内的犀利投票理由，可带嘲讽或反击"}`;
 
     const result = await callModel(meta, prompt);
     let targetName = candidates[0];
