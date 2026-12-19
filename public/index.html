@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>五 AI 谁是卧底</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0f1115;
+      color: #f0f2f5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 16px;
+      max-width: 680px;
+      margin: 0 auto;
+    }
+    h1 { text-align: center; font-size: 22px; margin-bottom: 6px; }
+    .sub { text-align: center; color: #9aa0a6; font-size: 13px; margin-bottom: 16px; }
+    .card {
+      background: #1a1d24;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+      border: 1px solid #2a2e38;
+    }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; }
+    input {
+      flex: 1;
+      background: #0f1115;
+      border: 1px solid #333842;
+      color: #fff;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    button {
+      background: #7c5cff;
+      color: #fff;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary { background: #2d323d; }
+    .players { display: flex; flex-wrap: wrap; gap: 8px; }
+    .player {
+      background: #12151b;
+      border: 1px solid #2d323d;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .player.dead { opacity: 0.4; text-decoration: line-through; }
+    .log-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: #1e222b;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .log-item.system {
+      background: #28233d;
+      border: 1px solid #4d3ca6;
+      text-align: center;
+      font-weight: 600;
+    }
+    .log-item.vote { border-left: 3px solid #ff9f43; }
+    .name { font-weight: 700; color: #b7a4ff; margin-right: 6px; }
+    .tag {
+      font-size: 11px;
+      color: #8b949e;
+      background: #12151b;
+      padding: 2px 6px;
+      border-radius: 4px;
+      margin-left: 6px;
+    }
+    .controls { display: flex; gap: 8px; margin-bottom: 12px; }
+    .controls button { flex: 1; }
+  </style>
+</head>
+<body>
+  <h1>🕵️ 五 AI 谁是卧底</h1>
+  <p class="sub">DeepSeek · Claude · Gemini · ChatGPT · Grok 同台飙戏</p>
+
+  <div class="card">
+    <div class="row">
+      <input id="civWord" placeholder="平民词（留空随机）" />
+      <input id="undWord" placeholder="卧底词（留空随机）" />
+    </div>
+    <button style="width:100%" onclick="startGame()">开始新一局</button>
+  </div>
+
+  <div id="statusCard" class="card" style="display:none;">
+    <div id="secretInfo" style="font-size:12px; color:#9aa0a6; margin-bottom:8px;"></div>
+    <div id="players" class="players"></div>
+  </div>
+
+  <div id="controls" class="controls" style="display:none;">
+    <button id="stepBtn" onclick="nextStep()">下一步</button>
+    <button id="autoBtn" class="secondary" onclick="toggleAuto()">自动播放</button>
+  </div>
+
+  <div id="logs"></div>
+
+  <script>
+    let gameState = null;
+    let autoPlaying = false;
+    let isBusy = false;
+
+    async function startGame() {
+      autoPlaying = false;
+      updateAutoBtn();
+      const customCivilian = document.getElementById("civWord").value;
+      const customUndercover = document.getElementById("undWord").value;
+
+      const res = await fetch("/api/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ customCivilian, customUndercover })
+      });
+      gameState = await res.json();
+      render();
+    }
+
+    async function nextStep() {
+      if (!gameState || gameState.phase === "over" || isBusy) return;
+      isBusy = true;
+      document.getElementById("stepBtn").disabled = true;
+      document.getElementById("stepBtn").innerText = "AI 思考中...";
+
+      try {
+        const res = await fetch("/api/step", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(gameState)
+        });
+        gameState = await res.json();
+        render();
+      } catch (e) {
+        alert("请求失败：" + e.message);
+        autoPlaying = false;
+        updateAutoBtn();
+      } finally {
+        isBusy = false;
+        document.getElementById("stepBtn").disabled = gameState.phase === "over";
+        document.getElementById("stepBtn").innerText =
+          gameState.phase === "over" ? "游戏已结束" : "下一步";
+      }
+
+      if (autoPlaying && gameState.phase !== "over") {
+        setTimeout(nextStep, 600);
+      } else if (gameState.phase === "over") {
+        autoPlaying = false;
+        updateAutoBtn();
+      }
+    }
+
+    function toggleAuto() {
+      autoPlaying = !autoPlaying;
+      updateAutoBtn();
+      if (autoPlaying) nextStep();
+    }
+
+    function updateAutoBtn() {
+      const btn = document.getElementById("autoBtn");
+      btn.innerText = autoPlaying ? "暂停自动" : "自动播放";
+    }
+
+    function render() {
+      document.getElementById("statusCard").style.display = "block";
+      document.getElementById("controls").style.display = "flex";
+
+      const und = gameState.players.find((p) => p.role === "undercover");
+      document.getElementById("secretInfo").innerText =
+        `上帝视角 — 平民词：${gameState.civilianWord} | 卧底词：${gameState.undercoverWord}（卧底是 ${und.name}）`;
+
+      document.getElementById("players").innerHTML = gameState.players
+        .map(
+          (p) =>
+            `<div class="player ${p.alive ? "" : "dead"}">${p.name} ${
+              p.alive ? "" : "💀"
+            }</div>`
+        )
+        .join("");
+
+      document.getElementById("logs").innerHTML = gameState.history
+        .map((h) => {
+          if (h.type === "system") {
+            return `<div class="log-item system">${h.text}</div>`;
+          }
+          const badge = h.isFallback ? `<span class="tag">DeepSeek代演</span>` : "";
+          const phaseText = h.type === "vote" ? "投票" : `R${h.round}`;
+          return `<div class="log-item ${h.type}">
+            <span class="name">[${phaseText}] ${h.name}</span>${badge}
+            <div>${h.text}</div>
+          </div>`;
+        })
+        .join("");
+
+      window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+    }
+  </script>
+</body>
+</html>
